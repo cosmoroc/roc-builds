@@ -1,5 +1,6 @@
 roc_url := "https://github.com/cosmoroc/roc.git"
 roc_branch := "add-rp-mcu-targets"
+roc_commit := env("ROC_COMMIT", roc_branch) # GitHub Actions sets this.
 mise_cache := justfile_directory() / ".cache/mise"
 this_machine := os() + "-" + if arch() == "x86_64" { "amd64" } else { "arm64" }
 
@@ -31,6 +32,7 @@ release:
     #!/bin/sh
     set -eu
     commit=$(git ls-remote --exit-code "{{roc_url}}" "refs/heads/{{roc_branch}}")
+    commit=${commit%%[[:space:]]*}
     tag="roc-$(printf %.8s "$commit")"
     released=$(mise exec -- gh release list --limit 1000 --json tagName --jq ".[].tagName | select(. == \"$tag\")")
     if [ -n "$released" ]; then
@@ -39,19 +41,15 @@ release:
         case $answer in y | Y | yes) ;; *) echo "Nothing changed."; exit ;; esac
         mise exec -- gh release delete "$tag" --cleanup-tag --yes
     fi
-    mise exec -- gh workflow run build.yml
+    mise exec -- gh workflow run build.yml --field commit="$commit"
 
 # Fetch the newest commit of the branch.
 setup:
     #!/bin/sh
     set -eu
-    if [ ! -e .cache/roc ]; then
-        git clone --quiet --depth 1 --branch "{{roc_branch}}" "{{roc_url}}" .cache/roc
-    else
-        # The branch gets rebased, so pulling does not always work.
-        git -C .cache/roc fetch --quiet --depth 1 "{{roc_url}}" "{{roc_branch}}"
-        git -C .cache/roc checkout --quiet --detach FETCH_HEAD
-    fi
+    git init --quiet .cache/roc
+    git -C .cache/roc fetch --quiet --depth 1 "{{roc_url}}" "{{roc_commit}}"
+    git -C .cache/roc checkout --quiet --detach FETCH_HEAD
     git -C .cache/roc log -1 --format='Roc %h: %s'
 
 [private]
